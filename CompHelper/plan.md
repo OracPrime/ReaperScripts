@@ -1,12 +1,93 @@
 # Vocal fixed-lane comp assistant: implementation plan
 
-Status: planning only; no implementation or REAPER compatibility has been verified.
-The checkboxes are deliberately unchecked until the executing agent completes
-and verifies the work.
+Status: **experimental analysis/review and native-comp implementation**. Phrase
+suggestions, pitch analysis, manual choices and confirmed source-linked comp output
+exist; automatic audition and release validation are not complete. Checkboxes
+represent completed, verified work rather than the presence of a partial
+implementation.
+
+## Execution record
+
+- Implemented the Lua entry point, explicit source-lane selection, conservative
+  input checks, cancellable analysis, editable phrase ranges, reference/consensus
+  pitch rankings and manual choices. See [README.md](README.md) for use and
+  restrictions. No source items are edited by the assistant.
+- On Windows, REAPER 7.86/x64, embedded Lua 5.4 and ReaImGui 0.10.0.5 were
+  observed. In an isolated REAPER resource folder, a synthetic two-lane test
+  verified basic lane enumeration, take offsets, item-relative accessor time
+  and correct phrase/pitch results. An actual ReaImGui smoke test completed.
+  Item/take volume changes did not change the sampled accessor audio.
+- A REAPER-specific issue was found and fixed: `GetAudioAccessorSamples`
+  returned nil inside a Lua coroutine, so all host calls now run outside
+  coroutines. The detector's pure Lua calculations remain time-sliced.
+- The 60-second/four-lane synthetic benchmark on an AMD Ryzen 7 9800X3D took
+  14.49 seconds elapsed in REAPER, with a 15.5 ms maximum processing slice.
+  The standalone Lua 5.1 benchmark took 16.54 seconds with a 17 ms maximum
+  slice. These are synthetic measurements, not real-vocal accuracy claims.
+- In a disposable project, duplicating an item and assigning lane 2 created a
+  third lane; after a separately established fixture undo point, undo restored
+  the two items and the inspected source position. This narrow spike does not
+  establish preservation of all item properties, correct crossfades, native
+  comp linkage, or safe operation with ripple/grouping. Output remained disabled
+  at that stage; the later native-comp tests below supersede that narrow spike.
+- Added a comp-style lane timeline: proportional phrase widths, all lanes in
+  track order (including excluded rows), source coverage/RMS strips, text
+  grades and auto/manual/unknown/missing/partial states. Phrase headers focus
+  the boundary editor; cells record manual choices without changing source
+  items. Empty audio cannot be selected; partial coverage produces a warning.
+  Settings are collapsible to prioritize the overview.
+- Added optional read-only following of REAPER's arrange start and horizontal
+  pixels/second, with adjustable row height. This is a separate window, not an
+  overlay or automatic vertical alignment. Standalone Lua tests verify exact
+  proportional geometry, clipping, unchanged scale on resize, coverage gaps,
+  rendered cell coordinates, phrase selection and stale-project follow
+  suspension. All seven fast test scripts and Lua syntax checks passed.
+  The new timeline has not yet been visually checked inside REAPER, including
+  display scaling, docked layouts and lane scrolling; no host was launched or
+  user project changed for these tests.
+- Replaced the initial copied-output implementation at the user's request:
+  output must show native source provenance and remain editable in REAPER.
+  **Create comp from choices** now offers **Create new comp lane** (default,
+  uniquely named **AC1**, **AC2**, etc.) or **Update current comp lane**.
+  Activate the desired current native comp before analysis and exclude it
+  from source selection. A confirmation discloses destination, gaps, partial
+  phrases and playback changes; no chosen audio or unsafe state blocks writes.
+- Native creation uses supported action **42797** (Comp into new empty lane),
+  source-lane `P_RAZOREDITS_EXT` ranges and **42475** (Create fixed lane comp
+  area). Native `LANEREC`/`LINKEDLANE` state is read only to discover/verify
+  active mode and source linkage; no comp chunks or item clones are written.
+  Unsupported native area schemas are rejected. Action **42645** cannot serve
+  as a mode guard: its toggle query returned -1 both on and off.
+- Updating the current comp replaces only the analyzed range, including gaps:
+  comp that range temporarily from a new empty bottom source lane, then remove
+  that lane and create the chosen source selections. Outside selections remain.
+  Locked destination items and intersecting unsynced areas block updates.
+  REAPER can inherit source locks into generated destination items; those must
+  be unlocked before updating, without modifying original source locks.
+- Temporarily disable/restore automatic comp crossfades (**42631**) for exact
+  phrase ranges and gaps. Restore razor selections on all tracks. Keep the
+  destination active in native comping mode and playing exclusively. Native
+  insertion shifts source indices, so inventory, choices, scores, pitch frames,
+  activity bins and reference/selection IDs are remapped.
+- With user approval, verified a fresh isolated REAPER 7.86/x64 instance using
+  dummy audio and disabled startup plug-in scanning. `tests/reaper_comp.lua`
+  verifies actual `LINKEDLANE` provenance and source switching through native
+  action **42708**, take offsets/gain/pan/JSFX/envelope, unchanged source items
+  (allowing lane display geometry), gaps, range-only updates, retained inactive
+  comps, grouping/all-track ripple, razor/preferences, single undo/redo,
+  injected native-action-failure rollback for new/update modes, and save/reopen.
+  The fixture prohibits manual item-creation/chunk-write fallback during
+  creation. All eight standalone tests and Lua syntax checks pass.
+- **Next:** listen to native transitions on permission-cleared vocals and
+  exercise varied third-party take FX/ARA before broader claims. Validate
+  timeline DPI/docking/lane scrolling, stereo, accessor transformations and
+  platform compatibility. Automatic audition remains a separate restoration
+  gate; normal REAPER transport can audition the native comp now. Optional
+  key/scale, persistence and packaging remain future work.
 
 ## Repository baseline
 
-- This directory starts empty. Existing examples include
+- At planning time this directory was empty. Existing examples include
   [`Mark Takes.lua`](../Mark%20Takes/Mark%20Takes.lua) for a deferred ReaImGui
   UI and fixed-lane enumeration, and
   [`HarmonicaScope.jsfx`](../HarmonicaScope/HarmonicaScope.jsfx) for note/scale
@@ -63,11 +144,10 @@ it in the UI and leave the project unchanged.
   key/scale and tuning can constrain the target, but a key alone cannot tell
   which scale note is intended. Never label an in-key but wrong note accurate
   just because it is in the scale. Default tuning is A4 = 440 Hz, editable.
-- **Output:** the first milestone is an auditable proposal with no project
-  edits. The optional comp is a new, clearly named lane of copied segments,
-  not a claim that it has native swipe-comp source-area linkage. Native comp
-  areas are a separate spike: use them only after their API and behavior are
-  demonstrated, otherwise do not promise them.
+- **Output:** review remains non-destructive. Confirmed generation creates
+  native source-linked comp selections in a new uniquely named AC lane or
+  updates the current native comp within the analyzed range. Independent
+  copied audio does not satisfy this requirement and is not a fallback.
 - **Safety:** project mutations require a preview, explicit confirmation and a
   single undoable operation. Never modify, split, recolor, overwrite, delete,
   glue or pitch-correct source items. Abort safely on project changes or
@@ -135,16 +215,13 @@ discarding edits on close.
   transport, selection, loop/time selection, lane-play/solo/mute state even on
   cancellation or error. If safe restoration is not possible, do not implement
   audition by temporarily changing project state; document a safe alternative.
-- [ ] Prove creation of a new lane with copied, trimmed items using public APIs
-  or supported actions. Verify preserved source offsets, active-take settings,
-  item/take FX and envelopes where supported, colors, fades and GUID uniqueness;
-  compare source item/take properties, media references and audible behavior
-  before and after (accounting for any lane-index changes), and verify one undo
-  restores the entire operation. If that cannot be guaranteed, block comp
-  creation and retain proposal-only mode.
-- [ ] Separately investigate native swipe-comp area creation and synchronization.
-  Record the REAPER version, exact APIs/actions and observations. Do not use
-  undocumented chunk editing as a shortcut; native linkage is not an MVP gate.
+- [x] Prove creation of native source-linked comp selections using supported
+  actions. Verify source offsets, tested take settings/FX/envelopes, gaps,
+  unchanged originals, range-only updates, one undo/redo, save/reopen and
+  failure rollback. Verified on REAPER 7.86/x64 with synthetic mono fixtures;
+  listening, third-party FX and exhaustive item compatibility remain follow-ups.
+- [x] Prove native comp-area creation and editing; record version, actions and
+  observations above. Native linkage is required. No undocumented chunk writes.
 - [ ] Benchmark a small pure-Lua YIN-style pitch prototype on representative
   audio and measure UI responsiveness. Evaluate an alternative local backend
   only if the stated performance gate fails; document its license, packaging,
@@ -152,13 +229,13 @@ discarding edits on close.
 
 ### 1. Inventory, safety and UI skeleton
 
-- [ ] Add an entry-point ReaScript and small, focused modules following existing
+- [x] Add an entry-point ReaScript and small, focused modules following existing
   repository conventions. Implement explicit dependency/host checks, selected
   track validation and a cancellable deferred UI.
-- [ ] Implement the inventory contract above with visible errors. Provide a
+- [x] Implement the inventory contract above with visible errors. Provide a
   source-lane selector and prevent accidental inclusion of a generated comp.
   Save no project state during scanning.
-- [ ] Add automated tests for timeline interval logic and host-facing validation
+- [x] Add automated tests for timeline interval logic and host-facing validation
   with a mocked REAPER boundary. Add a minimal repeatable disposable REAPER test
   project/fixture recipe without committing private vocal recordings.
 
@@ -168,9 +245,11 @@ discarding edits on close.
   derive a robust activity envelope per lane and propose shared phrase
   boundaries from union/consensus activity. Expose relevant threshold and
   minimum-gap controls and use sensible defaults determined by fixtures.
-- [ ] Display phrases against the timeline and permit add, move, remove, split
+- [x] Display phrases against the timeline and permit add, move, remove, split
   and merge boundaries. Clamp to valid non-overlapping ordered ranges; keep
-  leading/trailing audio and lane coverage visible.
+  leading/trailing audio and lane coverage visible. Timeline geometry and
+  numeric boundary edits are covered by standalone tests; live visual
+  alignment remains an explicit host-validation follow-up.
 - [ ] Test silence, low-volume passages, breaths/consonants, unequal durations,
   staggered entries, multiple items, overlap and absent material. User-edited
   boundaries survive recalculation unless explicitly replaced.
@@ -199,9 +278,12 @@ discarding edits on close.
 
 ### 4. Review and audition
 
-- [ ] Build a phrase-by-lane matrix with accessible labels, score, coverage,
+- [x] Build a phrase-by-lane matrix with accessible labels, score, coverage,
   confidence and reason. Distinguish recommended, manually selected, locked,
-  missing and unknown cells without relying on color alone.
+  missing and unknown cells without relying on color alone. Compact cell
+  labels link to tooltip/detail evidence; manual choices remain locked until
+  cleared or their boundaries change. Verified with the mocked UI; actual
+  REAPER visual and interaction checks remain outstanding.
 - [ ] Implement the proven safe audition mechanism, including pre/post-roll,
   A/B switching, stop and restoration. Allow user selection and locks without
   source edits. If REAPER/project state changes during audition, stop safely
@@ -211,21 +293,25 @@ discarding edits on close.
 
 ### 5. Optional comp generation
 
-- [ ] Show an explicit preflight: selected sources, proposed destination,
+- [x] Show an explicit preflight: selected sources, proposed destination,
   unresolved phrases/gaps, transitions and unsupported edits. Require user
   confirmation; never auto-fill an unresolved phrase.
-- [ ] Copy chosen material to a new fixed lane using the phase 0 proven method;
+- [x] Create native source-linked comp areas using the phase 0 proven method;
   preserve relevant source playback semantics. Leave missing portions as
-  visible gaps, with a warning. Do not split or mutate source items.
-- [ ] Address boundaries using a documented conservative fade/crossfade policy
-  on copies only. Never pull audio from outside available source ranges; flag
-  transitions that cannot be safely faded for manual review.
-- [ ] Recheck source identity and project state immediately before writing;
+  visible gaps, with a warning. Do not split or mutate source items. Default to
+  a unique AC lane; optionally replace only the analyzed range on an existing
+  active native comp lane after confirmation.
+- [x] Address boundaries using a documented conservative fade/crossfade policy
+  without source edits. Temporarily disable/restore automatic native comp
+  crossfades to preserve exact phrase ranges and gaps. Do not extend beyond
+  available audio or add minimum fades. Refine transitions with REAPER's native
+  controls; listening/release validation is outstanding.
+- [x] Recheck source identity and project state immediately before writing;
   use one undo block and restore UI/playback state. On failure report it and
   roll back partial destination changes; do not report success.
-- [ ] Verify undo/redo and save/reopen, unchanged original sources, correct
-  copied audio/timing and fixed-lane playback. Clearly label the lane as copied
-  output unless native comp-area linkage has separately been proven.
+- [x] Verify undo/redo and save/reopen, unchanged original sources, correct
+  native source/destination linkage, source switching, audio timing and
+  exclusive destination playback. There is no copied-output fallback.
 
 ### 6. Release validation and documentation
 
@@ -299,10 +385,13 @@ third-party service. The delivered assistant must not depend on MCP.
 
 ## Handoff rules
 
-The next agent should start at phase 0, record actual findings here, then check
-off work only after its relevant tests pass. Phase 1 follows phase 0; phases 2
-and 3 follow phase 1; phase 4 follows phases 2 and 3; phase 5 follows phases 0
-and 4; release validation follows the completed scope. If phase 0 blocks safe
+Start with the execution record and outstanding gates; retain the verified
+work instead of restarting completed phases. Record actual findings here and
+check off work only after its relevant tests pass. The user requires editable
+native comp selections, not independent audio copies. Phase 5's native-comp
+safety spike is verified independently of temporary audition-state restoration.
+Automatic audition must still pass its phase 0 and phase 4 gates; release
+validation follows the completed scope. If a feasibility gate blocks safe
 audition or output, deliver and label the viable proposal-only subset rather
 than treating those stages as passed. Do not install dependencies or
 change the user's REAPER configuration merely to execute this plan without
