@@ -15,9 +15,11 @@ function analysis.phrases(bins, options)
     local threshold = options.threshold or 0.015
     local max_gap = options.max_gap or 0.3
     local padding = options.padding or 0.05
+    local tail_padding = options.tail_padding or 0.2
+    local tail_threshold = threshold * 0.1
     local minimum = options.minimum or 0.1
     local ranges = {}
-    for _, bin in ipairs(bins) do
+    for index, bin in ipairs(bins) do
         local active = false
         for _, level in pairs(bin.levels) do
             if level >= threshold then active = true; break end
@@ -26,23 +28,37 @@ function analysis.phrases(bins, options)
             local previous = ranges[#ranges]
             if previous and bin.start - previous.finish <= max_gap + 1e-9 then
                 previous.finish = bin.finish
+                previous.last_bin = index
             else
-                ranges[#ranges + 1] = { start = bin.start, finish = bin.finish }
+                ranges[#ranges + 1] = { start = bin.start, finish = bin.finish, first_bin = index, last_bin = index }
             end
+        end
+    end
+    local seeds = {}
+    for _, range in ipairs(ranges) do
+        if range.finish - range.start + 1e-9 >= minimum then
+            seeds[#seeds + 1] = range
         end
     end
     local result = {}
     if #bins == 0 then return result end
-    for _, range in ipairs(ranges) do
-        if range.finish - range.start >= minimum then
-            local start = math.max(bins[1].start, range.start - padding)
-            local finish = math.min(bins[#bins].finish, range.finish + padding)
-            local previous = result[#result]
-            if previous and start <= previous.finish then
-                previous.finish = math.max(previous.finish, finish)
-            else
-                result[#result + 1] = { start = start, finish = finish }
+    for range_index, range in ipairs(seeds) do
+        local tail_end = range.finish
+        local next_bin = seeds[range_index + 1] and seeds[range_index + 1].first_bin or #bins + 1
+        for index = range.last_bin + 1, next_bin - 1 do
+            local bin = bins[index]
+            if bin.start - tail_end > max_gap + 1e-9 then break end
+            for _, level in pairs(bin.levels) do
+                if level >= tail_threshold then tail_end = bin.finish; break end
             end
+        end
+        local start = math.max(bins[1].start, range.start - padding)
+        local finish = math.min(bins[#bins].finish, tail_end + tail_padding)
+        local previous = result[#result]
+        if previous and start <= previous.finish then
+            previous.finish = math.max(previous.finish, finish)
+        else
+            result[#result + 1] = { start = start, finish = finish }
         end
     end
     return result

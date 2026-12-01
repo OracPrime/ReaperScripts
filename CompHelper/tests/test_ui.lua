@@ -64,8 +64,9 @@ function r.new_array() return {} end
 function r.GetAudioAccessorSamples(take, rate, _, start, count, buffer)
     for i = 1, count do
         local t = start + (i - 1) / rate
-        buffer[i] = ((t > 0.2 and t < 0.6) or (t > 1.1 and t < 1.7))
-            and 0.5 * math.sin(2 * math.pi * take.hz * t) or 0
+        local amplitude = ((t > 0.2 and t < 0.6) or (t > 1.1 and t < 1.7)) and 0.5
+            or (t >= 0.6 and t < 0.8) and 0.008 or 0
+        buffer[i] = amplitude * math.sin(2 * math.pi * take.hz * t)
     end
     return 1
 end
@@ -176,6 +177,8 @@ for _ = 1, 200 do
 end
 assert(contains("Analysis complete"), "analysis did not complete")
 assert(contains("Phrase 1") and contains("coverage"), "review scores were not shown")
+assert(hits.phrase1 and hits.phrase1.width >= (5.8 - 5.15) * 325,
+    "UI phrase did not include the quiet ending")
 assert(hits.phrase1 and hits.phrase2 and hits.cell2_0 and hits.cell2_1, "timeline cells were not rendered")
 assert(contains("Missing"), "missing source audio was not labeled")
 assert(contains("Not analyzed") and not hits.cell2_2, "excluded lane did not remain visible as an unanalyzed row")
@@ -243,6 +246,7 @@ assert(#prompts == 2 and prompts[2]:find("Update current comp lane: P_LANENAME:2
 assert(state == 1 and #items == 2, "canceling creation mutated the project")
 comp_module.apply = function(_, _, plan)
     assert(plan.destination == nil)
+    assert(plan.segments[1].finish >= 5.8, "comp preflight chopped the analyzed quiet ending")
     for _, item in ipairs(items) do item.lane = item.lane + 1 end
     for _, lane in ipairs(plan.inventory.lanes) do lane.id = lane.id + 1 end
     lane_names = { [0] = "AC1", [1] = lane_names[0], [2] = lane_names[1], [3] = lane_names[2] }
@@ -264,6 +268,26 @@ frame()
 assert(contains("native source selections") and contains("Manual choice: P_LANENAME:1"),
     "native insertion lost the manual lane choice")
 assert(contains("cents | signed") and hits.cell1_2, "native lane insertion did not remap analysis before recalculation")
+local original_width = hits.phrase1.width
+headers["Detection settings and adding phrases"] = true
+inputs["Tail padding (seconds)"] = 0
+frame()
+assert(hits.phrase1.width == original_width and contains("Manual choice: P_LANENAME:1"),
+    "changing detection settings must not replace boundaries or choices")
+buttons["Replace all boundaries"] = true
+frame()
+assert(hits.phrase1.width == original_width, "replacement must require confirmation")
+buttons["Confirm replacement of edits"] = true
+frame()
+texts = {}
+frame()
+assert(hits.phrase1.width < original_width and contains("manual choices replaced"),
+    "confirmed tail padding change was not applied")
+inputs["Tail padding (seconds)"] = -1
+frame()
+texts = {}
+frame()
+assert(contains("Tail padding must be between zero and ten seconds"), "invalid tail padding was not reported")
 state = state + 1
 texts = {}
 local previous_reads = arrange_reads

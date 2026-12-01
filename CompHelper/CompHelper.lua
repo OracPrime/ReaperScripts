@@ -39,7 +39,7 @@ local ctx = r.ImGui_CreateContext("CompHelper")
 local track, project, lanes, selected = nil, nil, {}, {}
 local inventory, job, result, phrases = nil, nil, nil, {}
 local mode, reference, tuning = "consensus", nil, 440
-local threshold, gap = 0.015, 0.3
+local threshold, gap, tail_padding = 0.015, 0.3, 0.2
 local add_start, add_finish = 0, 1
 local confirm_replace = false
 local active_phrase
@@ -101,6 +101,10 @@ local function start_analysis()
     message = "Analyzing pre-FX source audio..."
 end
 
+local function propose_phrases()
+    return analysis.phrases(result.bins, { threshold = threshold, max_gap = gap, tail_padding = tail_padding })
+end
+
 local function update_job()
     if not job then return end
     job:step()
@@ -110,7 +114,7 @@ local function update_job()
             inventory = nil
         else
             result = job.result
-            phrases = analysis.phrases(result.bins, { threshold = threshold, max_gap = gap })
+            phrases = propose_phrases()
             recalculate()
             message = #phrases == 0 and "No activity detected. Adjust the threshold and replace boundaries."
                 or "Analysis complete. Review every phrase and listen in REAPER."
@@ -165,11 +169,18 @@ local function draw_boundaries()
         if value >= 0 and value <= 10 then gap = value
         else message = "Maximum gap must be between zero and ten seconds." end
     end
+    changed, value = r.ImGui_InputDouble(ctx, "Tail padding (seconds)", tail_padding, 0, 0, "%.2f")
+    if changed then
+        if value >= 0 and value <= 10 then tail_padding = value
+        else message = "Tail padding must be between zero and ten seconds." end
+    end
+    r.ImGui_TextWrapped(ctx, "Quiet tails are followed at one tenth of the activity threshold across the selected lanes. "
+        .. "Noise can lengthen or merge phrases; review boundaries. Changes apply when replacing boundaries.")
     if r.ImGui_Button(ctx, "Replace all boundaries") then confirm_replace = true end
     if confirm_replace then
         r.ImGui_SameLine(ctx)
         if r.ImGui_Button(ctx, "Confirm replacement of edits") then
-            phrases = analysis.phrases(result.bins, { threshold = threshold, max_gap = gap })
+            phrases = propose_phrases()
             confirm_replace = false
             recalculate()
             message = "Phrase boundaries and manual choices replaced."

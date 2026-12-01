@@ -8,6 +8,13 @@ implementation.
 
 ## Execution record
 
+- Phrase detection now follows quieter tails across all selected lanes at one
+  tenth of the main RMS threshold, allowing the configured maximum gap, and
+  adds adjustable 0.2-second default tail padding. Overlapping proposals merge
+  rather than cutting one another; the analysis range remains a hard limit.
+  Settings require confirmed boundary replacement, preserving existing edits
+  until then. Synthetic low-level, staggered, interrupted-tail and noise
+  fixtures cover this heuristic; real vocals and noisy rooms still need review.
 - Implemented the Lua entry point, explicit source-lane selection, conservative
   input checks, cancellable analysis, editable phrase ranges, reference/consensus
   pitch rankings and manual choices. See [README.md](README.md) for use and

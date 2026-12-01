@@ -2,7 +2,7 @@
 local r = reaper
 local directory = debug.getinfo(1, "S").source:match("^@(.+[\\/])")
 local root = directory .. ".." .. package.config:sub(1, 1)
-local comp, host = dofile(root .. "comp.lua"), dofile(root .. "host.lua")
+local comp, host, analysis = dofile(root .. "comp.lua"), dofile(root .. "host.lua"), dofile(root .. "analysis.lua")
 local track, backing_track, wav, effect, saved
 local source_guids = {}
 local function close(a, b) assert(math.abs(a - b) < 1e-7, tostring(a) .. " ~= " .. tostring(b)) end
@@ -271,10 +271,30 @@ local function run()
     assert(created.name == "AC2" and created.lane == 0 and source_lane(1) == 2)
     linked(3, 4, source_lane(1), 0); linked(5, 5.5, source_lane(2), 0)
     linked(3, 4, source_lane(2), 1); linked(6, 7.5, source_lane(1), 1)
+    local tail_bins = {}
+    for index = 0, 59 do
+        local level = index >= 4 and index < 14 and 0.1 or index >= 14 and index < 25 and 0.006 or 0
+        tail_bins[#tail_bins + 1] = {
+            start = 3 + index * 0.05, finish = 3 + (index + 1) * 0.05, levels = { level }
+        }
+    end
+    local detected = analysis.phrases(tail_bins)
+    assert(#detected == 1 and detected[1].finish >= 4.25, "Quiet tail was excluded from the proposed phrase.")
+    detected[1].suggestion = source_lane(1)
+    local tail_plan = assert(comp.prepare(r, host, model(), detected))
+    local expected_end = detected[1].finish
+    close(tail_plan.segments[1].finish, expected_end)
+    created, err = comp.apply(r, host, tail_plan)
+    assert(created, err)
+    linked(3.2, expected_end, source_lane(1), created.lane)
+    local tail_output = items_on(created.lane)
+    assert(#tail_output == 1)
+    close(r.GetMediaItemInfo_Value(tail_output[1], "D_POSITION")
+        + r.GetMediaItemInfo_Value(tail_output[1], "D_LENGTH"), expected_end)
     return "PASS: native comp; REAPER " .. r.GetAppVersion()
         .. "; LINKEDLANE provenance, native source switching, AC naming/insertion, source integrity, "
         .. "FX/envelope/offsets, gaps, range-only updates, razor/preferences, grouped sources/all-track ripple, "
-        .. "single undo/redo, new/update failure rollback, save/reopen and retained inactive comps."
+        .. "single undo/redo, new/update failure rollback, save/reopen, retained inactive comps and quiet phrase tails."
 end
 
 local ok, result = xpcall(run, debug.traceback)

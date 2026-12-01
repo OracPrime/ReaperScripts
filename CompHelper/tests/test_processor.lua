@@ -29,11 +29,29 @@ assert(not job.error, job.error)
 assert(created == 2 and destroyed == 2)
 local phrases = analysis.phrases(job.result.bins)
 assert(#phrases == 1 and math.abs(phrases[1].start - 5.3) <= 0.1)
-assert(math.abs(phrases[1].finish - 6.4) <= 0.1)
+assert(math.abs(phrases[1].finish - 6.6) <= 0.05)
 local scores, winner = analysis.rank(job.result.frames, phrases[1], { 0, 1 }, "reference", 0, 440)
 assert(winner == 0 and math.abs(scores[0].signed_median) < 5)
 assert(scores[0].median < scores[1].median)
 assert(math.abs(scores[1].signed_median - 25) < 5)
+
+local original_samples = r.GetAudioAccessorSamples
+function r.GetAudioAccessorSamples(take, rate, _, start, count, buffer)
+    for i = 1, count do
+        local t = start + (i - 1) / rate
+        local amplitude = t >= 0.3 and t < 0.8 and 0.4
+            or t >= 0.8 and t < (take == item1.take and 1.1 or 1.3) and 0.008 or 0
+        buffer[i] = amplitude * math.sin(2 * math.pi * take.hz * t)
+    end
+    return 1
+end
+job = processor.start(r, host, pitch, inventory)
+while not job.done do job:step() end
+assert(not job.error, job.error)
+local tail_phrase = analysis.phrases(job.result.bins)
+assert(#tail_phrase == 1 and tail_phrase[1].finish >= 6.3,
+    "processed staggered low-volume vocal tail must remain inside the phrase")
+r.GetAudioAccessorSamples = original_samples
 
 item1.take.fail = true
 created, destroyed = 0, 0

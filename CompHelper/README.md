@@ -24,7 +24,9 @@ Run it with exactly one fixed-lane track selected.
    start/end times and split, merge, or remove controls below the timeline.
    Expand **Detection settings and adding phrases** to add phrases or change
    detection settings. **Replace all boundaries** requires a second confirmation
-   because it discards your edits and choices.
+   because it discards your edits and choices. After upgrading, reanalyze or
+   confirm replacement to use the improved phrase ends; existing choices and
+   previously created comps are not changed automatically.
 4. Expand **Target and tuning** to choose **Lane consensus** or **Reference
    lane** and set tuning. Click a timeline cell or the detail view's **Choose**
    button to record a manual choice; **Use suggestion** returns to the automatic
@@ -46,6 +48,17 @@ MIDI, muted items, alternate takes, looping beyond the source, section/reversed
 sources, changed playback rate or pitch, and stretch markers are rejected.
 Different item durations, gaps, non-overlapping items, and source offsets are
 supported. A time selection with no source overlap is rejected.
+
+Phrase detection starts with the main activity threshold, then follows
+quieter tails across all selected lanes down to one tenth of that threshold,
+bridging pauses up to the **Maximum gap**. It adds **Tail padding** (default
+0.2 seconds) and merges proposals that overlap. Lower the activity threshold
+or increase tail padding if endings are still cut; raise the threshold or
+reduce padding if noise makes phrases too long or merged. Changes to these
+settings do not discard edits until **Replace all boundaries** is confirmed.
+No automatic threshold can distinguish every breath, consonant or noise floor:
+listen and adjust boundaries manually, and ensure the analysis time selection
+includes the entire tail.
 
 ## Creating a comp
 
